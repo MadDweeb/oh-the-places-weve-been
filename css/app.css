@@ -690,6 +690,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .with-row input { flex: 1; min-width: 0; }
 .with-row .secondary-btn { width: auto; margin: 0; padding: 0 18px; min-height: 0; }
 /* Where: the whole country or one of its cities */
+.field-hint { margin: -2px 0 8px; color: var(--muted); font-size: .85rem; }
 .where-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
 .where-chips button {
   padding: 8px 14px;

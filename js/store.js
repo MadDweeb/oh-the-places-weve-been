@@ -4,10 +4,12 @@
 //   version: 1,
 //   countries: { [code]: { addedAt } },
 //   cities:    { [key]:  { name, country, lat, lon, addedAt } },
-//   visits:    { [placeKey]: [{ id, start, end, note, photos: [photoId], with: [name] }] },
+//   visits:    { [placeKey]: [{ id, start, end, note, photos: [photoId], with: [name], cities?: [city key] }] },
 //   home:      { type: 'city' | 'country', name, country, lat, lon } | undefined
 // }
-// placeKey is "country:JP" or "city:<city key>". Photo files live in IndexedDB (photos.js).
+// placeKey is "country:JP" or "city:<city key>". A visit to one city is saved under
+// that city; a visit to several is saved once, under the country, with their keys in
+// "cities" (in the order they were picked). Photo files live in IndexedDB (photos.js).
 
 const KEY = 'otpib.data';
 const listeners = new Set();
@@ -49,6 +51,21 @@ function putCity(city) {
   return key;
 }
 
+/** Take a visit out of a place. */
+function dropVisit(place, id) {
+  const left = (data.visits[place] || []).filter(v => v.id !== id);
+  if (left.length) data.visits[place] = left; else delete data.visits[place];
+}
+
+/** Save a visit where its cities say it belongs, replacing the copy saved under `from` (if any). */
+function putVisit(from, country, cities, visit) {
+  if (from) dropVisit(from, visit.id);
+  const place = cities.length === 1 ? cityPlace(cities[0]) : countryPlace(country);
+  const clean = { id: visit.id, start: visit.start || '', end: visit.end || '', note: visit.note || '', photos: visit.photos || [], with: visit.with || [] };
+  if (cities.length > 1) clean.cities = [...cities];
+  (data.visits[place] || (data.visits[place] = [])).push(clean);
+}
+
 /** Stable key for a city, so the same place found two ways isn't added twice. */
 export function cityKey(city) {
   const name = city.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -57,6 +74,22 @@ export function cityKey(city) {
 
 export const countryPlace = code => `country:${code}`;
 export const cityPlace = key => `city:${key}`;
+
+/** The city keys a saved visit covers (none for a visit to the country as a whole). */
+const visitCities = (place, v) => (place.startsWith('city:') ? [place.slice(5)] : v.cities || []).filter(k => data.cities[k]);
+
+/** The places a saved visit counts for: its cities, or the country as a whole. */
+function visitPlaces(place, v) {
+  const keys = visitCities(place, v);
+  return keys.length ? keys.map(cityPlace) : [place];
+}
+
+/** A visit as the screens use it: with where it's saved and the cities it covers. */
+function describeVisit(place, v) {
+  const cities = visitCities(place, v);
+  return { ...v, place, cities, cityNames: cities.map(k => data.cities[k].name) };
+}
+
 const byDate = (a, b) => (b.start || '').localeCompare(a.start || '') || b.id.localeCompare(a.id);
 
 export const store = {
@@ -89,38 +122,50 @@ export const store = {
     return key;
   },
 
+  /** Remove a city and its visits. A visit that also covers other cities stays, without this one. */
   removeCity(key) {
+    const country = data.cities[key]?.country;
     delete data.cities[key];
     delete data.visits[cityPlace(key)];
+    for (const v of (data.visits[countryPlace(country)] || []).slice()) {
+      if (v.cities?.includes(key)) putVisit(countryPlace(country), country, v.cities.filter(k => k !== key), v);
+    }
     write();
   },
 
   /* ----- Visits (dates, notes, photos) ----- */
 
-  visitsFor(place) { return (data.visits[place] || []).slice().sort(byDate); },
+  /** One saved visit, or null. */
+  visit(place, id) {
+    const v = (data.visits[place] || []).find(x => x.id === id);
+    return v ? describeVisit(place, v) : null;
+  },
 
   /** All visits in a country, including its cities' visits, newest first. */
   visitsInCountry(code) {
-    const out = this.visitsFor(countryPlace(code)).map(v => ({ ...v, place: countryPlace(code) }));
-    for (const c of this.citiesIn(code)) {
-      for (const v of this.visitsFor(cityPlace(c.key))) out.push({ ...v, place: cityPlace(c.key), cityName: c.name });
-    }
-    return out.sort(byDate);
+    const places = [countryPlace(code), ...this.citiesIn(code).map(c => cityPlace(c.key))];
+    return places.flatMap(p => (data.visits[p] || []).map(v => describeVisit(p, v))).sort(byDate);
   },
 
-  saveVisit(place, visit) {
-    const list = data.visits[place] || (data.visits[place] = []);
-    const i = list.findIndex(v => v.id === visit.id);
-    const clean = { id: visit.id, start: visit.start || '', end: visit.end || '', note: visit.note || '', photos: visit.photos || [], with: visit.with || [] };
-    if (i >= 0) list[i] = clean; else list.push(clean);
-    // Saving a visit to a country marks it visited.
-    if (place.startsWith('country:')) markCountry(place.slice(8));
+  /** All visits that include a city, newest first. */
+  visitsInCity(key) {
+    const c = data.cities[key];
+    return c ? this.visitsInCountry(c.country).filter(v => v.cities.includes(key)) : [];
+  },
+
+  /**
+   * Save a visit to a country, or to one or more of its cities (by key).
+   * from: where it was saved before, if it's not new. newCities: cities to add along with it.
+   */
+  saveVisit(visit, { country, cities = [], from = null, newCities = [] }) {
+    newCities.forEach(putCity);
+    markCountry(country);
+    putVisit(from, country, cities, visit);
     write();
   },
 
   deleteVisit(place, id) {
-    data.visits[place] = (data.visits[place] || []).filter(v => v.id !== id);
-    if (!data.visits[place].length) delete data.visits[place];
+    dropVisit(place, id);
     write();
   },
 
@@ -147,28 +192,21 @@ export const store = {
     for (const [place, visits] of Object.entries(data.visits)) {
       for (const v of visits) for (const name of v.with || []) {
         if (!places.has(name)) places.set(name, new Set());
-        places.get(name).add(place);
+        visitPlaces(place, v).forEach(p => places.get(name).add(p));
       }
     }
     return [...places].map(([name, set]) => ({ name, places: set.size }))
       .sort((a, b) => b.places - a.places || a.name.localeCompare(b.name));
   },
 
-  /** Did you visit this place (country:XX or city:key) with this person? */
-  visitedWith(place, name) {
-    return (data.visits[place] || []).some(v => (v.with || []).includes(name));
-  },
-
   /** Country codes and city keys you've visited with this person. A city counts for its country too. */
   placesWith(name) {
     const countries = new Set(), cities = new Set();
     for (const [place, visits] of Object.entries(data.visits)) {
-      if (!visits.some(v => (v.with || []).includes(name))) continue;
-      if (place.startsWith('country:')) countries.add(place.slice(8));
-      else {
-        const key = place.slice(5);
-        const c = data.cities[key];
-        if (c) { cities.add(key); countries.add(c.country); }
+      for (const v of visits) {
+        if (!(v.with || []).includes(name)) continue;
+        if (place.startsWith('country:')) countries.add(place.slice(8));
+        for (const key of visitCities(place, v)) { cities.add(key); countries.add(data.cities[key].country); }
       }
     }
     return { countries, cities };

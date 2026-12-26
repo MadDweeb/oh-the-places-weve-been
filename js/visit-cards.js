@@ -3,7 +3,7 @@
 import { esc, formatRange } from './dom.js';
 import { photoUrl } from './photos.js';
 
-/** Fill a list with cards for visits ({ place, id, start, end, note, photos, with, cityName? }). */
+/** Fill a list with cards for visits ({ place, id, start, end, note, photos, with, cityNames }). */
 export function renderVisitCards(list, visits) {
   list.innerHTML = visits.map(v => {
     const more = v.photos.length > 4 ? `<span>+${v.photos.length - 4}</span>` : '';
@@ -11,7 +11,7 @@ export function renderVisitCards(list, visits) {
       ? `<span class="thumbs">${v.photos.slice(0, 4).map(id => `<img data-photo="${esc(id)}" alt="">`).join('')}${more}</span>`
       : '';
     return `<li><button class="visit-card" data-place="${esc(v.place)}" data-id="${esc(v.id)}">
-      <span class="when">${esc(formatRange(v.start, v.end))}${v.cityName ? ` <span class="where">· ${esc(v.cityName)}</span>` : ''}</span>
+      <span class="when">${esc(formatRange(v.start, v.end))}${v.cityNames.length ? ` <span class="where">· ${esc(v.cityNames.join(', '))}</span>` : ''}</span>
       ${v.with && v.with.length ? `<span class="with">with ${esc(v.with.join(', '))}</span>` : ''}
       ${v.note ? `<span class="note">${esc(v.note)}</span>` : ''}
       ${thumbs}

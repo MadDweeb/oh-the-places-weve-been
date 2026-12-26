@@ -29,7 +29,8 @@ function render() {
   renderHomeButton($('city-home'), isHomeCity(c));
   const visits = $('city-visits');
   visits.style.setProperty('--chip', cityColor(c.country, c.lon));
-  renderVisitCards(visits, store.visitsFor(cityPlace(current)).map(v => ({ ...v, place: cityPlace(current) })));
+  // Name the cities only on visits that cover more than this one.
+  renderVisitCards(visits, store.visitsInCity(current).map(v => (v.cities.length > 1 ? v : { ...v, cityNames: [] })));
   card.keepPeekSize(); // the card's height may have changed
 }
 

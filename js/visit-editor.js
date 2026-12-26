@@ -1,7 +1,7 @@
 // Adding and editing a visit: where, dates, who with, notes and photos.
 
-import { $, esc, today } from './dom.js';
-import { store, cityKey, countryPlace, cityPlace } from './store.js';
+import { $, esc, plural, today } from './dom.js';
+import { store, cityKey } from './store.js';
 import { flagFor } from './countries.js';
 import { countryName, loadCities, searchLocal } from './places.js';
 import { addPhoto } from './photos.js';
@@ -12,33 +12,27 @@ import { toast } from './toast.js';
 import { fillPhotos } from './visit-cards.js';
 import { openLightbox } from './lightbox.js';
 
-// place: where the visit is saved now; target: where it will be saved (the
-// "Where" picker can move it between the country and its cities); newCity: a
-// city picked in the editor that isn't saved yet (added only on Save).
-let editing = null; // { place, target, country, newCity, visit, isNew, back }
+// place: where the visit is saved now; cities: keys of the cities picked under
+// "Where" (none = the country as a whole); newCities: cities found in the editor
+// that aren't saved yet, by key (the picked ones are added on Save).
+let editing = null; // { place, country, cities, newCities, visit, isNew, back }
 
 /** Photos in the editor that aren't saved to a visit yet (kept by the photo clean-up). */
 export const editingPhotoIds = () => editing?.visit.photos || [];
 
 const countryOfPlace = place => (place.startsWith('country:') ? place.slice(8) : store.data.cities[place.slice(5)]?.country);
 
-function placeLabel(place) {
-  if (place.startsWith('country:')) return countryName(place.slice(8));
-  const c = store.data.cities[place.slice(5)];
-  return c ? `${c.name}, ${countryName(c.country)}` : '';
-}
-
 /**
  * Open the editor for a visit to `place` ("country:JP" or "city:<key>"), or a
  * new one when id is null. back() reopens wherever the editor was opened from.
  */
 export function openVisitEditor(place, id, { back } = {}) {
-  const existing = id ? store.visitsFor(place).find(v => v.id === id) : null;
+  const existing = id ? store.visit(place, id) : null;
   editing = {
     place,
-    target: place,
     country: countryOfPlace(place),
-    newCity: null,
+    cities: existing ? [...existing.cities] : place.startsWith('city:') ? [place.slice(5)] : [],
+    newCities: new Map(),
     isNew: !existing,
     back,
     visit: existing
@@ -81,25 +75,28 @@ configureSheet('visit', {
 
 /* ----- Where ----- */
 
-function targetLabel() {
-  const t = editing.target;
-  if (editing.newCity && t === cityPlace(cityKey(editing.newCity))) return `${editing.newCity.name}, ${countryName(editing.country)}`;
-  return placeLabel(t);
+const pickedCityName = key => (store.data.cities[key] || editing.newCities.get(key))?.name;
+
+/** "Vietnam", "Da Nang, Vietnam" or "Hanoi, Da Nang, Hoi An · Vietnam". */
+function whereLabel() {
+  const country = countryName(editing.country);
+  const names = editing.cities.map(pickedCityName);
+  if (!names.length) return country;
+  return names.length === 1 ? `${names[0]}, ${country}` : `${names.join(', ')} · ${country}`;
 }
 
 function renderWhere() {
   const code = editing.country;
-  $('visit-place').textContent = `${flagFor(code)} ${targetLabel()}`;
-  const options = [{ place: countryPlace(code), label: `All of ${countryName(code)}` }];
-  for (const c of store.citiesIn(code)) options.push({ place: cityPlace(c.key), label: c.name });
-  if (editing.newCity) {
-    const p = cityPlace(cityKey(editing.newCity));
-    if (!options.some(o => o.place === p)) options.push({ place: p, label: editing.newCity.name });
-  }
+  $('visit-place').textContent = `${flagFor(code)} ${whereLabel()}`;
+  const options = [
+    { key: '', label: `All of ${countryName(code)}`, on: !editing.cities.length },
+    ...store.citiesIn(code).map(c => ({ key: c.key, label: c.name })),
+    ...[...editing.newCities].map(([key, c]) => ({ key, label: c.name })),
+  ];
   const list = $('visit-where');
   list.style.setProperty('--chip', cityColor(code));
-  list.innerHTML = options.map(o =>
-    `<li><button type="button" class="${o.place === editing.target ? 'selected' : ''}" data-place="${esc(o.place)}" aria-pressed="${o.place === editing.target}">${esc(o.label)}</button></li>`
+  list.innerHTML = options.map(({ key, label, on = editing.cities.includes(key) }) =>
+    `<li><button type="button" class="${on ? 'selected' : ''}" data-key="${esc(key)}" aria-pressed="${on}">${on ? '<span aria-hidden="true">✓ </span>' : ''}${esc(label)}</button></li>`
   ).join('') + '<li><button type="button" class="other" id="visit-where-other">+ Another city</button></li>';
 }
 
@@ -118,8 +115,14 @@ $('visit-where').addEventListener('click', e => {
     }
     return;
   }
-  editing.target = b.dataset.place;
+  // Cities switch on and off; "All of ..." clears them.
+  const { key } = b.dataset;
+  if (!key) editing.cities = [];
+  else if (editing.cities.includes(key)) editing.cities = editing.cities.filter(k => k !== key);
+  else editing.cities.push(key);
   renderWhere();
+  // The buttons were redrawn, so keep keyboard focus on the same one.
+  [...$('visit-where').querySelectorAll('button')].find(x => x.dataset.key === key)?.focus();
 });
 
 let whereResults = [];
@@ -140,10 +143,11 @@ $('visit-where-results').addEventListener('click', e => {
   if (!b || !editing) return;
   const r = whereResults[+b.dataset.i];
   const key = cityKey(r);
-  if (!store.data.cities[key]) editing.newCity = { name: r.name, country: r.country, lat: r.lat, lon: r.lon };
-  editing.target = cityPlace(key);
-  $('visit-where-search').hidden = true;
+  if (!store.data.cities[key]) editing.newCities.set(key, { name: r.name, country: r.country, lat: r.lat, lon: r.lon });
+  if (!editing.cities.includes(key)) editing.cities.push(key);
+  // Leave the search open, ready for the next city.
   $('visit-where-input').value = '';
+  $('visit-where-input').focus();
   $('visit-where-results').innerHTML = '';
   renderWhere();
 });
@@ -237,13 +241,19 @@ $('visit-save').addEventListener('click', () => {
   if (v.start && v.end && v.end < v.start) [v.start, v.end] = [v.end, v.start];
   v.note = $('visit-note').value.trim();
   if ($('visit-with-input').value.trim()) addWithFromInput();
-  const { target, newCity } = editing;
-  if (newCity && target === cityPlace(cityKey(newCity))) store.addCity(newCity);
-  const moved = !editing.isNew && target !== editing.place;
-  if (moved) store.deleteVisit(editing.place, v.id);
-  store.saveVisit(target, v);
-  const where = target.startsWith('city:') ? ` to ${store.data.cities[target.slice(5)]?.name}` : '';
-  toast(editing.isNew ? `Visit saved${where}` : moved ? `Visit moved${where || ` to all of ${countryName(editing.country)}`}` : 'Changes saved');
+  const { place, country, cities, newCities, isNew } = editing;
+  const before = isNew ? null : store.visit(place, v.id)?.cities || [];
+  store.saveVisit(v, {
+    country,
+    cities,
+    from: isNew ? null : place,
+    newCities: [...newCities].filter(([key]) => cities.includes(key)).map(([, c]) => c),
+  });
+  const where = !cities.length ? `all of ${countryName(country)}`
+    : cities.length === 1 ? store.data.cities[cities[0]].name : plural(cities.length, 'city', 'cities');
+  // "Moved" only when it's somewhere else entirely, not when a city was added or taken off.
+  const moved = !isNew && (before.length || cities.length) && !before.some(k => cities.includes(k));
+  toast(isNew ? `Visit saved${cities.length ? ` to ${where}` : ''}` : moved ? `Visit moved to ${where}` : 'Changes saved');
   closeEditor();
 });
 $('visit-delete').addEventListener('click', () => {

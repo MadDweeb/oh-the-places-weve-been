@@ -41,8 +41,8 @@ function render() {
   document.querySelectorAll('[data-list-sort]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.listSort === sort)));
 
   $('list-places').innerHTML = list.map(g => {
-    const visitedCities = new Set(g.visits.map(v => v.cityName).filter(Boolean));
-    const others = g.cities.filter(c => !visitedCities.has(c.name)).map(c => c.name);
+    const visitedCities = new Set(g.visits.flatMap(v => v.cities));
+    const others = g.cities.filter(c => !visitedCities.has(c.key)).map(c => c.name);
     const meta = [g.visits.length ? plural(g.visits.length, 'visit', 'visits') : 'No visits added', g.cities.length ? plural(g.cities.length, 'city', 'cities') : '']
       .filter(Boolean).join(' · ');
     return `<li class="place-group" style="--chip:${countryColor(g.code)}">
@@ -52,7 +52,7 @@ function render() {
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       ${g.visits.length ? `<ul class="place-visits">${g.visits.map(v => `<li><button class="place-visit" data-place="${esc(v.place)}" data-id="${esc(v.id)}">
-          <span class="line"><span class="when">${esc(formatRange(v.start, v.end))}</span>${v.cityName ? `<span class="where">${esc(v.cityName)}</span>` : ''}</span>
+          <span class="line"><span class="when">${esc(formatRange(v.start, v.end))}</span>${v.cityNames.map(n => `<span class="where">${esc(n)}</span>`).join('')}</span>
           ${v.with && v.with.length ? `<span class="with">with ${esc(v.with.join(', '))}</span>` : ''}
           ${v.note ? `<span class="note">${esc(v.note)}</span>` : ''}
           ${v.photos.length ? `<span class="photos">${plural(v.photos.length, 'photo', 'photos')}</span>` : ''}

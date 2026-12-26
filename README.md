@@ -17,7 +17,7 @@ A personal travel map for your phone. Countries you've been to light up on a wor
 - **Adding places:** tap a country on the map, search (countries and about 56,000 cities, works offline), or import a list from Settings. **Search online** finds smaller towns through OpenStreetMap, and only runs when you tap it.
 - **Focus on a country or city:** tapping one zooms the map to fit the country and dims the rest of the world. A small card at the bottom shows the name and whether you've been there. Drag it up, or tap it, for visits, cities and options. The zoom-out button goes back to the whole world.
 - **City outlines:** cities fill in with their real shape (from OpenStreetMap, trimmed to the coastline) once you zoom in far enough. Otherwise they show as ball pins.
-- **Visits:** add dates, notes, photos and who you went with. A visit can belong to a whole country or to one of its cities, and you can move it between them.
+- **Visits:** add dates, notes, photos and who you went with. A visit can cover a whole country, or one or more of its cities, and you can change that later.
 - **List view:** the list button shows all your places, most recent trip first or A to Z, with each visit's dates, city, people and notes.
 - **Home and travel lines:** set your home (a city or a country). Dotted lines curve from home to everywhere you've been. You can turn them off in Settings.
 - **Travel partners:** the people button filters the map, the counter and the list to the places you've been with one person.
